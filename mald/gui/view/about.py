@@ -19,11 +19,19 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from mald.common.version import __lddc_base_version__, __qmc_decoder_base_version__, __version__
+from mald.common.version import (
+    GITHUB_ISSUES_URL,
+    GITHUB_REPO,
+    GITHUB_URL,
+    __lddc_base_version__,
+    __qmc_decoder_base_version__,
+    __version__,
+)
+from mald.gui.view.update import check_update
 
 
 class AboutWidget(QWidget):
-    """MALD 关于页面：包含版本、GPL-3.0 法律声明以及 LDDC 与 qmc-decoder 溯源致谢。"""
+    """MALD 关于页面：包含版本、更新检查、MALD 仓库链接、GPL-3.0 法律声明以及 LDDC 与 qmc-decoder 溯源致谢。"""
 
     def __init__(self) -> None:
         super().__init__()
@@ -44,7 +52,7 @@ class AboutWidget(QWidget):
         self.title_label.setFont(title_font)
         layout.addWidget(self.title_label)
 
-        layout.addItem(QSpacerItem(20, 12, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed))
+        layout.addItem(QSpacerItem(20, 8, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed))
 
         self.brand_label = QLabel(self)
         self.brand_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -55,6 +63,18 @@ class AboutWidget(QWidget):
         self.version_label = QLabel(self)
         self.version_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.version_label)
+
+        # MALD 主项目操作按钮（仓库 / 检查更新 / 问题反馈）
+        mald_btn_row = QHBoxLayout()
+        mald_btn_row.addStretch()
+        self.github_pushButton = QPushButton(self)
+        self.checkupdate_pushButton = QPushButton(self)
+        self.githubissues_pushButton = QPushButton(self)
+        mald_btn_row.addWidget(self.github_pushButton)
+        mald_btn_row.addWidget(self.checkupdate_pushButton)
+        mald_btn_row.addWidget(self.githubissues_pushButton)
+        mald_btn_row.addStretch()
+        layout.addLayout(mald_btn_row)
 
         # 致谢与溯源卡片
         self.credits_frame = QFrame(self)
@@ -92,6 +112,10 @@ class AboutWidget(QWidget):
         layout.addStretch()
 
     def _connect_signals(self) -> None:
+        self.github_pushButton.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(GITHUB_URL)))
+        self.githubissues_pushButton.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(GITHUB_ISSUES_URL)))
+        self.checkupdate_pushButton.clicked.connect(lambda: check_update(False, self.tr("MALD主程序"), GITHUB_REPO, __version__))
+
         self.lddc_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("https://github.com/chenmozhijin/LDDC")))
         self.qmc_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("https://github.com/ownlight6/qmc-decoder")))
         self.license_btn.clicked.connect(self._open_license)
@@ -123,6 +147,9 @@ class AboutWidget(QWidget):
                 qmc_ver=__qmc_decoder_base_version__,
             ),
         )
+        self.github_pushButton.setText(self.tr("MALD GitHub 仓库"))
+        self.checkupdate_pushButton.setText(self.tr("检查更新"))
+        self.githubissues_pushButton.setText(self.tr("问题反馈"))
         self.credits_label.setText(
             "<h3>致谢与开源溯源</h3>"
             "<p>本项目融合并二次开发自以下两个开源项目，均遵循 <b>GNU General Public License v3.0</b>：</p>"

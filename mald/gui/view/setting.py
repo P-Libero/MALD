@@ -1,5 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (C) 2024-2025 沉默の金 <cmzj@cmzj.org>
+# SPDX-FileCopyrightText: Copyright (C) 2026 MALD Contributors
 # SPDX-License-Identifier: GPL-3.0-only
+# Modified for MALD (Music And Lyric Decoder), 2026-12.
 import os
 
 from PySide6.QtCore import Qt, QUrl, Slot
@@ -12,6 +14,7 @@ from mald.common.logger import logger
 from mald.common.models import TranslateSource, TranslateTargetLanguage
 from mald.common.paths import log_dir
 from mald.common.translator import load_translation
+from mald.common.version import GITHUB_RELEASES_URL
 from mald.gui.ui.settings_ui import Ui_settings
 
 
@@ -91,6 +94,7 @@ class SettingWidget(QWidget, Ui_settings):
 
         self.log_level_comboBox.setCurrentText(cfg["log_level"])
         self.auto_check_update_checkBox.setChecked(cfg["auto_check_update"])
+        self.auto_check_update_checkBox.setToolTip(self.tr("更新检测来源：{url}").format(url=GITHUB_RELEASES_URL))
 
         # 翻译API设置
         self.translate_source_comboBox.setCurrentIndex(TranslateSource.__members__.get(cfg["translate_source"], TranslateSource(0)).value)

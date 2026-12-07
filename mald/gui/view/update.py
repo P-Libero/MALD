@@ -1,5 +1,8 @@
 # SPDX-FileCopyrightText: Copyright (C) 2024-2025 沉默の金 <cmzj@cmzj.org>
+# SPDX-FileCopyrightText: Copyright (C) 2026 MALD Contributors
 # SPDX-License-Identifier: GPL-3.0-only
+# Modified for MALD (Music And Lyric Decoder), 2026-12.
+
 import re
 
 from PySide6.QtCore import QCoreApplication, Qt, QUrl
@@ -8,7 +11,7 @@ from PySide6.QtWidgets import QAbstractButton, QDialog, QDialogButtonBox
 
 from mald.common.thread import in_other_thread
 from mald.common.version import compare_versions
-from mald.core.api import get_last_release
+from mald.core.api import NoReleaseError, get_last_release
 from mald.gui.components.msg_box import MsgBox
 from mald.gui.ui.update_ui import Ui_UpdateDialog
 
@@ -22,7 +25,7 @@ class UpdateQDialog(QDialog, Ui_UpdateDialog):
         self.setWindowModality(Qt.WindowModality.NonModal)
         self.repo = repo
         self.label.setText(self.tr("{0}发现新版本{1}，是否前往GitHub下载更新?").format(name, new_version))
-        body = re.sub(r"!\[[^\]]*?\]\([^\)]*\)\s*", "", body)  # 去除图片链接
+        body = re.sub(r"!\[[^\]]*?\]\([^\)]*\)\s*", "", body or "")  # 去除图片链接
         self.textBrowser.setMarkdown(body)
         self.buttonBox.clicked.connect(self.button_clicked)
         self.show()
@@ -48,17 +51,31 @@ def check_update(is_auto: bool, name: str, repo: str, version: str) -> None:
         if compare_versions(version, latest_version) == -1:
             show_new_version_dialog(name, repo, latest_version, body)
         elif not is_auto:
-            MsgBox.information(None, QCoreApplication.translate("CheckUpdate", "检查更新"), QCoreApplication.translate("CheckUpdate", "当前已是最新版本"))
+            MsgBox.information(
+                None,
+                QCoreApplication.translate("CheckUpdate", "检查更新"),
+                QCoreApplication.translate("CheckUpdate", "当前已是最新版本"),
+            )
+
+    def error_callback(error: Exception) -> None:
+        if is_auto:
+            return
+        if isinstance(error, NoReleaseError):
+            MsgBox.information(
+                None,
+                QCoreApplication.translate("CheckUpdate", "检查更新"),
+                QCoreApplication.translate("CheckUpdate", "当前仓库尚未发布正式 Release 版本"),
+            )
+            return
+        MsgBox.critical(
+            None,
+            QCoreApplication.translate("CheckUpdate", "检查更新失败"),
+            QCoreApplication.translate("CheckUpdate", "检查更新失败，请检查网络连接\n{0}").format(error),
+        )
 
     in_other_thread(
         get_last_release,
         callback,
-        MsgBox.get_error_slot(
-            None,
-            QCoreApplication.translate("CheckUpdate", "检查更新失败"),
-            QCoreApplication.translate("CheckUpdate", "检查更新失败，请检查网络连接"),
-        )
-        if not is_auto
-        else None,
+        error_callback,
         repo,
     )

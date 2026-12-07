@@ -8,6 +8,11 @@
 __version__ = "v0.1.0"
 __lddc_base_version__ = "v0.9.2"
 __qmc_decoder_base_version__ = "v1.3.0"
+
+GITHUB_REPO = "P-Libero/MALD"
+GITHUB_URL = f"https://github.com/{GITHUB_REPO}"
+GITHUB_ISSUES_URL = f"{GITHUB_URL}/issues"
+GITHUB_RELEASES_URL = f"{GITHUB_URL}/releases"
 import re
 from typing import Literal
 

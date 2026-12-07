@@ -37,6 +37,11 @@ classifiers = [
     "Topic :: Utilities",
 ]
 
+[project.urls]
+homepage = "https://github.com/P-Libero/MALD"
+repository = "https://github.com/P-Libero/MALD"
+tracker = "https://github.com/P-Libero/MALD/issues"
+
 [project.scripts]
 mald = "mald.__main__:main"
 

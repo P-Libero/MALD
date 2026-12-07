@@ -16,7 +16,7 @@ __copyright__ = "Copyright (C) 2024-2025 沉默の金; Copyright (C) 2026 ownlig
 name = "MALD"  # 程序名称(用于common.args检查运行模式)
 if find_spec("mald") is None:
     sys.path.append(str(Path(__file__).resolve().parent.parent))
-# ruff: noqa: E402
+
 from mald.common.args import args
 from mald.common.translator import load_translation
 from mald.gui.exit_manager import exit_manager
@@ -50,6 +50,15 @@ def main() -> int:
         from mald.gui.view.main_window import main_window
 
         main_window.show()
+
+    # 启动时按设置自动检查 MALD GitHub Release 更新
+    from mald.common.data.config import cfg
+
+    if cfg["auto_check_update"]:
+        from mald.common.version import GITHUB_REPO, __version__
+        from mald.gui.view.update import check_update
+
+        check_update(True, QApplication.translate("CheckUpdate", "MALD主程序"), GITHUB_REPO, __version__)
 
     # 进入事件循环
     return app.exec()

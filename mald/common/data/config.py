@@ -73,7 +73,7 @@ class Config(dict):
             "language": "auto",
             "color_scheme": "auto",
             "log_level": "INFO",
-            "auto_check_update": False,
+            "auto_check_update": True,
 
             # MALD 音频解码与联动配词配置
             "decoder_output_dir": "",

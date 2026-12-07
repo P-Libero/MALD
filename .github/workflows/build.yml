@@ -96,11 +96,12 @@ jobs:
           product-name: "MALD"
           file-version: ${{ steps.info.outputs.num_version }}
           product-version: ${{ steps.info.outputs.num_version }}
+          macos-app-name: "MALD"
           macos-app-icon: "mald/res/img/icon/logo.icns"
           macos-app-version: ${{ steps.info.outputs.num_version }}
           macos-target-arch: ${{ matrix.arch == 'x64' && 'x86_64' || 'arm64' }}
           include-data-files: |
-            ${{ steps.info.outputs.rust_bin_path }}=mald/res/bin/mald-qmc
+            ${{ steps.info.outputs.rust_bin_path }}=bin/mald-qmc
             ${{ steps.info.outputs.qt_translations_path }}/qtbase_en.qm=PySide6/Qt/translations/qtbase_en.qm
             ${{ steps.info.outputs.qt_translations_path }}/qtbase_zh_CN.qm=PySide6/Qt/translations/qtbase_zh_CN.qm
             ${{ steps.info.outputs.qt_translations_path }}/qtbase_zh_TW.qm=PySide6/Qt/translations/qtbase_zh_TW.qm
@@ -111,8 +112,14 @@ jobs:
       - name: Package macOS DMG
         if: runner.os == 'macOS'
         run: |
-          brew install create-dmg
+          if [ -d "build/mald.app" ] && [ ! -d "build/MALD.app" ]; then
+            mv build/mald.app build/MALD.app
+          fi
+          chmod +x build/MALD.app/Contents/MacOS/bin/mald-qmc
+          codesign --force --deep --sign - build/MALD.app
           mkdir -p upload
+          brew install create-dmg
+          DMG_PATH="upload/MALD-${{ steps.info.outputs.version }}-${{ matrix.name }}.dmg"
           create-dmg \
             --volname "MALD" \
             --volicon "mald/res/img/icon/logo.icns" \
@@ -121,8 +128,8 @@ jobs:
             --icon-size 100 \
             --icon "MALD.app" 200 190 \
             --app-drop-link 600 185 \
-            "upload/MALD-${{ steps.info.outputs.version }}-${{ matrix.name }}.dmg" \
-            build/mald.app
+            "$DMG_PATH" \
+            build/MALD.app || hdiutil create -volname "MALD" -srcfolder build/MALD.app -ov -format UDZO "$DMG_PATH"
 
       - name: Build Windows standalone (Nuitka)
         if: runner.os == 'Windows'
@@ -138,7 +145,7 @@ jobs:
           windows-icon-from-ico: "mald/res/img/icon/logo.ico"
           windows-console-mode: disable
           include-data-files: |
-            ${{ steps.info.outputs.rust_bin_path }}=mald/res/bin/mald-qmc.exe
+            ${{ steps.info.outputs.rust_bin_path }}=bin/mald-qmc.exe
             ${{ steps.info.outputs.qt_translations_path }}/qtbase_en.qm=PySide6/translations/qtbase_en.qm
             ${{ steps.info.outputs.qt_translations_path }}/qtbase_zh_CN.qm=PySide6/translations/qtbase_zh_CN.qm
             ${{ steps.info.outputs.qt_translations_path }}/qtbase_zh_TW.qm=PySide6/translations/qtbase_zh_TW.qm

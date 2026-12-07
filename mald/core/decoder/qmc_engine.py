@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import atexit
+import contextlib
 import json
 import os
 import platform
@@ -101,10 +102,12 @@ def find_mald_qmc_binary() -> Path:
     # PyInstaller / Nuitka bundled layouts
     meipass = getattr(sys, "_MEIPASS", None)
     if meipass:
+        candidates.append(Path(meipass) / "bin" / exe_name)
         candidates.append(Path(meipass) / "mald" / "res" / "bin" / exe_name)
         candidates.append(Path(meipass) / exe_name)
 
     exe_dir = Path(sys.executable).resolve().parent
+    candidates.append(exe_dir / "bin" / exe_name)
     candidates.append(exe_dir / exe_name)
     candidates.append(exe_dir / "mald" / "res" / "bin" / exe_name)
 
@@ -160,6 +163,9 @@ class QmcEngine:
             return self._proc
 
         bin_path = self.binary_path
+        if platform.system() != "Windows" and not os.access(bin_path, os.X_OK):
+            with contextlib.suppress(OSError):
+                bin_path.chmod(bin_path.stat().st_mode | 0o755)
         self._proc = subprocess.Popen(
             [str(bin_path), "worker"],
             stdin=subprocess.PIPE,

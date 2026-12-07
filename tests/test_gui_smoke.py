@@ -25,13 +25,15 @@ def test_main_window_and_decoder_widget_smoke(qapp: QApplication) -> None:
     win.retranslateUi()
     assert win.Widgets.count() == 7
 
-    # Verify AboutWidget contains both upstream attributions and GPL-3.0 notice
+    # Verify AboutWidget contains both upstream attributions, MALD update button, and GPL-3.0 notice
     about_html = win.about_widget.credits_label.text()
     assert "LDDC" in about_html
     assert "chenmozhijin" in about_html
     assert "qmc-decoder" in about_html
     assert "ownlight6" in about_html
     assert "GPL-3.0" in win.about_widget.legal_label.text()
+    assert win.about_widget.checkupdate_pushButton.text() == "检查更新"
+    assert "P-Libero/MALD" in win.settings_widget.auto_check_update_checkBox.toolTip()
 
     # Cancel any background credential check and clean up
     win.decoder_match_widget.taskmanager.clear_task("check_creds")

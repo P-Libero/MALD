@@ -1,12 +1,14 @@
 # SPDX-FileCopyrightText: Copyright (C) 2024-2025 沉默の金 <cmzj@cmzj.org>
+# SPDX-FileCopyrightText: Copyright (C) 2026 MALD Contributors
 # SPDX-License-Identifier: GPL-3.0-only
+# Modified for MALD (Music And Lyric Decoder), 2026-12.
 
 from collections.abc import Callable
 
 from mald.common.data.config import cfg
 from mald.common.models import LyricsFormat, LyricsLine, MultiLyricsData
 from mald.common.time import ms2formattime, ms2roundedtime
-from mald.common.version import __version__
+from mald.common.version import GITHUB_URL, __version__
 
 from .share import get_lyrics_lines
 
@@ -90,7 +92,7 @@ def lrc_converter(
     # 添加开头的ID标签
     lrc_text = (
         "\n".join(f"[{k}:{v}]" for k, v in tags.items() if k in ("al", "ar", "au", "by", "offset", "ti") and v)
-        + f"\n[tool:LDDC {__version__} https://github.com/chenmozhijin/LDDC]\n\n"
+        + f"\n[tool:MALD {__version__} {GITHUB_URL}]\n\n"
         if tags
         else ""
     )
