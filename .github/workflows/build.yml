@@ -1,0 +1,161 @@
+name: Build & Test MALD (macOS & Windows)
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test-rust:
+    name: Rust Engine Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run cargo test
+        run: cargo test --manifest-path rust/mald-qmc/Cargo.toml
+
+  build:
+    name: Build MALD (${{ matrix.name }})
+    needs: test-rust
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-arm64
+            os: macos-15
+            arch: arm64
+            rust_target: ""
+          - name: macos-x64
+            os: macos-15
+            arch: x64
+            rust_target: x86_64-apple-darwin
+          - name: windows-x64
+            os: windows-latest
+            arch: x64
+            rust_target: ""
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: ${{ matrix.arch == 'x64' && 'x64' || 'arm64' }}
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Build and stage Rust mald-qmc binary
+        shell: bash
+        run: |
+          if [ -n "${{ matrix.rust_target }}" ]; then
+            python build_helper.py --task build_rust --rust-target "${{ matrix.rust_target }}"
+          else
+            python build_helper.py --task build_rust
+          fi
+
+      - name: Run Python tests
+        if: matrix.name != 'macos-x64'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: pytest
+
+      - name: Collect build metadata
+        id: info
+        shell: bash
+        run: |
+          echo "version=$(python build_helper.py --task get_version)" >> "$GITHUB_OUTPUT"
+          echo "num_version=$(python build_helper.py --task get_num_version)" >> "$GITHUB_OUTPUT"
+          echo "qt_translations_path=$(python build_helper.py --task get_qt_translations_path)" >> "$GITHUB_OUTPUT"
+          echo "rust_bin_path=$(python build_helper.py --task rust_bin_path)" >> "$GITHUB_OUTPUT"
+
+      - name: Build macOS app bundle (Nuitka)
+        if: runner.os == 'macOS'
+        uses: Nuitka/Nuitka-Action@main
+        with:
+          nuitka-version: main
+          script-name: mald
+          mode: app
+          enable-plugins: pyside6
+          product-name: "MALD"
+          file-version: ${{ steps.info.outputs.num_version }}
+          product-version: ${{ steps.info.outputs.num_version }}
+          macos-app-icon: "mald/res/img/icon/logo.icns"
+          macos-app-version: ${{ steps.info.outputs.num_version }}
+          macos-target-arch: ${{ matrix.arch == 'x64' && 'x86_64' || 'arm64' }}
+          include-data-files: |
+            ${{ steps.info.outputs.rust_bin_path }}=mald/res/bin/mald-qmc
+            ${{ steps.info.outputs.qt_translations_path }}/qtbase_en.qm=PySide6/Qt/translations/qtbase_en.qm
+            ${{ steps.info.outputs.qt_translations_path }}/qtbase_zh_CN.qm=PySide6/Qt/translations/qtbase_zh_CN.qm
+            ${{ steps.info.outputs.qt_translations_path }}/qtbase_zh_TW.qm=PySide6/Qt/translations/qtbase_zh_TW.qm
+            ${{ steps.info.outputs.qt_translations_path }}/qtbase_ja.qm=PySide6/Qt/translations/qtbase_ja.qm
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+
+      - name: Package macOS DMG
+        if: runner.os == 'macOS'
+        run: |
+          brew install create-dmg
+          mkdir -p upload
+          create-dmg \
+            --volname "MALD" \
+            --volicon "mald/res/img/icon/logo.icns" \
+            --window-pos 200 120 \
+            --window-size 800 400 \
+            --icon-size 100 \
+            --icon "MALD.app" 200 190 \
+            --app-drop-link 600 185 \
+            "upload/MALD-${{ steps.info.outputs.version }}-${{ matrix.name }}.dmg" \
+            build/mald.app
+
+      - name: Build Windows standalone (Nuitka)
+        if: runner.os == 'Windows'
+        uses: Nuitka/Nuitka-Action@main
+        with:
+          nuitka-version: main
+          script-name: mald
+          mode: standalone
+          enable-plugins: pyside6
+          product-name: "MALD"
+          file-version: ${{ steps.info.outputs.num_version }}
+          product-version: ${{ steps.info.outputs.num_version }}
+          windows-icon-from-ico: "mald/res/img/icon/logo.ico"
+          windows-console-mode: disable
+          include-data-files: |
+            ${{ steps.info.outputs.rust_bin_path }}=mald/res/bin/mald-qmc.exe
+            ${{ steps.info.outputs.qt_translations_path }}/qtbase_en.qm=PySide6/translations/qtbase_en.qm
+            ${{ steps.info.outputs.qt_translations_path }}/qtbase_zh_CN.qm=PySide6/translations/qtbase_zh_CN.qm
+            ${{ steps.info.outputs.qt_translations_path }}/qtbase_zh_TW.qm=PySide6/translations/qtbase_zh_TW.qm
+            ${{ steps.info.outputs.qt_translations_path }}/qtbase_ja.qm=PySide6/translations/qtbase_ja.qm
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+
+      - name: Package Windows ZIP
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path upload
+          Rename-Item -Path "build/mald.dist" -NewName "MALD"
+          Compress-Archive -Path "build/MALD" -DestinationPath "upload/MALD-${{ steps.info.outputs.version }}-windows-x64.zip"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MALD-${{ matrix.name }}
+          path: upload/

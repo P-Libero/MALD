@@ -1,0 +1,66 @@
+[project]
+name = "MALD"
+dynamic = ["version"]
+dependencies = [
+    "PySide6-Essentials>=6.8.0",
+    "httpx[brotli,http2]",
+    "mutagen",
+    "diskcache",
+    "charset-normalizer",
+    "pyaes",
+    "psutil",
+    "pyobjc-framework-Cocoa; sys_platform == 'darwin'",
+]
+requires-python = ">= 3.10"
+description = "Music And Lyric Decoder — Cross-platform QMC audio decryption and verbatim lyrics matching tool"
+readme = "README.md"
+authors = [
+    {name = "MALD Contributors"},
+]
+license = {file = "LICENSE"}
+keywords = ["qmc", "decoder", "lyrics", "music", "flac", "lrc", "mald"]
+classifiers = [
+    "Intended Audience :: End Users/Desktop",
+    "Environment :: MacOS X",
+    "Environment :: Win32 (MS Windows)",
+    "Environment :: X11 Applications :: Qt",
+    "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
+    "Natural Language :: Chinese (Simplified)",
+    "Natural Language :: English",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Multimedia :: Sound/Audio",
+    "Topic :: Utilities",
+]
+
+[project.scripts]
+mald = "mald.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build]
+include = ["mald/**"]
+exclude = ["*.ui", "*.qrc", "mald/res/img", "mald/res/i18n"]
+
+[tool.hatch.version]
+path = "mald/common/version.py"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 159
+
+[tool.ruff.lint]
+ignore = ["BLE001"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["mald"]

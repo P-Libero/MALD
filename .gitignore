@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+nuitka-report.xml
+nuitka-crash-report.xml
+
+# Rust
+/rust/mald-qmc/target/
+/mald/res/bin/mald-qmc
+/mald/res/bin/mald-qmc.exe
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+upload/
