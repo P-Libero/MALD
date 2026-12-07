@@ -1,13 +1,15 @@
-name: Build & Test MALD (macOS & Windows)
+name: Build & Release MALD (macOS & Windows)
 
 on:
   push:
-    branches:
-      - main
     tags:
       - "v*"
-  pull_request:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (例如 v0.2.0；留空则仅构建产物不发布 Release)"
+        required: false
+        type: string
 
 jobs:
   test-rust:
@@ -168,3 +170,65 @@ jobs:
         with:
           name: MALD-${{ matrix.name }}
           path: upload/
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Resolve release tag
+        id: meta
+        shell: bash
+        run: |
+          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          if [[ "$TAG" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+            echo "make_latest=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+            echo "make_latest=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: MALD-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256 checksums
+        shell: bash
+        run: |
+          cd release-assets
+          sha256sum *.dmg *.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: MALD ${{ steps.meta.outputs.tag }}
+          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
+          make_latest: ${{ steps.meta.outputs.make_latest }}
+          generate_release_notes: true
+          body: |
+            ### 下载说明
+            - **macOS (Apple Silicon / M 系列)**：`MALD-*-macos-arm64.dmg`
+            - **macOS (Intel)**：`MALD-*-macos-x64.dmg`
+            - **Windows (64-bit)**：`MALD-*-windows-x64.zip`
+
+            > **macOS 首次打开提示**：若提示“无法验证开发者”或“应用已损坏”，将 `MALD.app` 拖入「应用程序」后，在终端执行一次：
+            > ```bash
+            > xattr -cr /Applications/MALD.app
+            > ```
+            > **Windows 提示**：完整解压 `.zip` 后运行 `MALD\mald.exe`。
+          files: |
+            release-assets/*.dmg
+            release-assets/*.zip
+            release-assets/SHA256SUMS.txt
