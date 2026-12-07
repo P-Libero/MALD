@@ -5,7 +5,7 @@
 
 """版本信息与处理模块"""
 
-__version__ = "v0.1.0"
+__version__ = "v0.2.0"
 __lddc_base_version__ = "v0.9.2"
 __qmc_decoder_base_version__ = "v1.3.0"
 
