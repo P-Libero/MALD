@@ -3,15 +3,18 @@
 # SPDX-FileCopyrightText: Copyright (C) 2026 MALD Contributors
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Unified Music Decoding + Lyric Matching pipeline for MALD.
+"""Unified Music Decoding + Optional Unpacking + Lyric Matching pipeline for MALD.
 
 Combines:
 1. QMC1 / QMC2 audio decryption (via Rust `mald-qmc` engine), with optional
    output directory mirroring, conflict handling, and safe move-to-trash.
-2. Existing-lyric check identical to LDDC's `LocalMatchWorker.check_skip_existing_lyrics`.
-3. Direct QQ Music `song_id` lyric lookup (when QMC2 footer supplies `song_id`),
+2. Optional post-decode unpacking (via `mald.core.unpacker`):
+   audio transcoding (e.g. OGG -> MP3), cover extraction (with OS file-icon
+   fallback when no cover is embedded), and metadata/source-info export.
+3. Existing-lyric check identical to LDDC's `LocalMatchWorker.check_skip_existing_lyrics`.
+4. Direct QQ Music `song_id` lyric lookup (when QMC2 footer supplies `song_id`),
    with seamless fallback to LDDC's multi-source `auto_fetch`.
-4. Writing lyrics to embedded audio tags and/or sidecar lyric files.
+5. Writing lyrics to embedded audio tags and/or sidecar lyric files.
 """
 
 from __future__ import annotations
@@ -40,6 +43,12 @@ from mald.core.decoder import (
     qmc_engine,
 )
 from mald.core.song_info import AUDIO_FORMATS, get_audio_file_infos, has_lyrics, write_lyrics
+from mald.core.unpacker import (
+    FfmpegError,
+    UnpackOptions,
+    UnpackResult,
+    unpack_audio_file,
+)
 from mald.gui.workers.local_match import LocalMatchSave2TagMode
 
 
@@ -54,6 +63,13 @@ class DecodeStageStatus(Enum):
     SKIPPED_EXISTING = "skipped_existing"
     ALREADY_DECODED = "already_decoded"
     FAILED = "failed"
+
+
+class UnpackStageStatus(Enum):
+    DISABLED = "disabled"
+    UNPACKED = "unpacked"
+    FAILED = "failed"
+    NOT_RUN = "not_run"
 
 
 class LyricStageStatus(Enum):
@@ -76,6 +92,10 @@ class PipelineOptions:
     ekey: str | None = None
     fetch_ekey: bool = True
     trash_source: bool = False
+
+    # Optional post-decode unpack options
+    enable_unpack: bool = False
+    unpack_options: UnpackOptions = field(default_factory=UnpackOptions)
 
     # Lyric options
     enable_lyrics: bool = True
@@ -100,11 +120,21 @@ class PipelineItemResult:
     decode_status: DecodeStageStatus = DecodeStageStatus.FAILED
     decode_message: str = ""
     decrypted_bytes: int = 0
+    qmc_format: str | None = None
     footer_type: str | None = None
     song_id: str | None = None
     mid: str | None = None
+    footer_filename: str | None = None
     trashed_source: bool = False
     trash_warning: str | None = None
+
+    unpack_status: UnpackStageStatus = UnpackStageStatus.NOT_RUN
+    unpack_message: str = ""
+    unpack_dir: Path | None = None
+    unpacked_audio_path: Path | None = None
+    cover_path: Path | None = None
+    cover_source: str = "none"
+    metadata_paths: list[Path] = field(default_factory=list)
 
     lyric_status: LyricStageStatus = LyricStageStatus.NOT_RUN
     lyric_message: str = ""
@@ -247,7 +277,7 @@ def _compute_effective_song_root(
     source_root: Path | None,
     options: PipelineOptions,
 ) -> Path | None:
-    """Resolve the effective song root directory for SaveMode.MIRROR after decoding."""
+    """Resolve the effective song root directory for SaveMode.MIRROR after decoding/unpacking."""
     if (
         options.output_dir is not None
         and options.keep_structure
@@ -266,17 +296,19 @@ def process_single_file(
     *,
     source_root: Path | None = None,
     engine: QmcEngine = qmc_engine,
+    unpack_fn: Callable[..., UnpackResult] = unpack_audio_file,
     auto_fetcher: Callable[..., Lyrics] = auto_fetch,
     direct_lyrics_getter: Callable[..., Lyrics] = get_lyrics,
     trash_fn: Callable[[Path], None] = move_to_trash,
 ) -> PipelineItemResult:
-    """Execute the full decode -> inspect -> match lyrics -> save pipeline for one file."""
+    """Execute the full decode -> optional unpack -> match lyrics -> save pipeline for one file."""
     result = PipelineItemResult(input_path=input_path)
+    encrypted_input = is_qmc_file(input_path)
 
     # ------------------------------------------------------------------
     # Stage 1: Audio decryption (or pass-through for already-decrypted audio)
     # ------------------------------------------------------------------
-    if is_qmc_file(input_path):
+    if encrypted_input:
         try:
             target_path, should_skip = resolve_decoded_output_path(
                 input_path,
@@ -294,12 +326,13 @@ def process_single_file(
             result.output_path = target_path
             result.decode_status = DecodeStageStatus.SKIPPED_EXISTING
             result.decode_message = f"目标文件已存在，跳过解码: {target_path.name}"
-            # Still inspect footer to see if we have song_id for direct lyric lookup
+            result.qmc_format = input_path.suffix.lower().removeprefix(".")
             try:
                 info = engine.inspect_file(input_path)
                 result.footer_type = info.footer_type
                 result.song_id = info.song_id
                 result.mid = info.mid
+                result.footer_filename = info.footer_filename
             except Exception as exc:
                 logger.debug("跳过解码时读取 QMC 元数据失败 (%s): %s", input_path, exc)
         else:
@@ -321,26 +354,13 @@ def process_single_file(
 
             result.output_path = dec.output_path
             result.decrypted_bytes = dec.decrypted_bytes
+            result.qmc_format = dec.format
             result.footer_type = dec.footer_type
             result.song_id = dec.song_id
             result.mid = dec.mid
+            result.footer_filename = dec.footer_filename
             result.decode_status = DecodeStageStatus.DECODED
             result.decode_message = f"已解码 ({dec.decrypted_bytes / (1024 * 1024):.2f} MB)"
-
-            # Optional safe move-to-trash for encrypted source
-            if (
-                options.trash_source
-                and dec.output_path.is_file()
-                and dec.output_path.stat().st_size > 0
-                and dec.output_path.resolve() != input_path.resolve()
-            ):
-                try:
-                    trash_fn(input_path)
-                    result.trashed_source = True
-                    result.decode_message += "，源文件已移入回收站"
-                except (TrashError, OSError) as exc:
-                    result.trash_warning = str(exc)
-                    logger.warning("将原加密文件移入回收站失败 (%s): %s", input_path, exc)
     elif is_plain_audio_file(input_path):
         result.output_path = input_path
         result.decode_status = DecodeStageStatus.ALREADY_DECODED
@@ -351,7 +371,58 @@ def process_single_file(
         return result
 
     # ------------------------------------------------------------------
-    # Stage 2: Lyric detection & matching (if enabled)
+    # Stage 2: Optional post-decode unpacking (transcode + cover/icon + metadata)
+    # ------------------------------------------------------------------
+    if not options.enable_unpack:
+        result.unpack_status = UnpackStageStatus.DISABLED
+        result.unpack_message = "未启用解包"
+    elif result.output_path is not None and result.output_path.is_file():
+        try:
+            unpack_res = unpack_fn(
+                result.output_path,
+                options.unpack_options,
+                decoded_by_mald=(result.decode_status == DecodeStageStatus.DECODED),
+                source_encrypted_path=input_path if encrypted_input else None,
+                qmc_format=result.qmc_format,
+                footer_type=result.footer_type,
+                song_id=result.song_id,
+                mid=result.mid,
+                footer_filename=result.footer_filename,
+            )
+            result.unpack_status = UnpackStageStatus.UNPACKED
+            result.unpack_message = unpack_res.message
+            result.unpack_dir = unpack_res.unpack_dir
+            result.unpacked_audio_path = unpack_res.audio_path
+            result.cover_path = unpack_res.cover_path
+            result.cover_source = unpack_res.cover_source
+            result.metadata_paths = unpack_res.metadata_paths
+            # Direct subsequent lyric matching & tagging to the primary unpacked audio
+            result.output_path = unpack_res.audio_path
+        except (FfmpegError, OSError, Exception) as exc:
+            logger.warning("解包失败 (%s): %s", result.output_path, exc)
+            result.unpack_status = UnpackStageStatus.FAILED
+            result.unpack_message = str(exc)
+
+    # Safe move-to-trash for encrypted source (only after decoding and any unpack produced a valid audio file)
+    if (
+        encrypted_input
+        and options.trash_source
+        and result.decode_status == DecodeStageStatus.DECODED
+        and result.output_path is not None
+        and result.output_path.is_file()
+        and result.output_path.stat().st_size > 0
+        and result.output_path.resolve() != input_path.resolve()
+    ):
+        try:
+            trash_fn(input_path)
+            result.trashed_source = True
+            result.decode_message += "，源文件已移入回收站"
+        except (TrashError, OSError) as exc:
+            result.trash_warning = str(exc)
+            logger.warning("将原加密文件移入回收站失败 (%s): %s", input_path, exc)
+
+    # ------------------------------------------------------------------
+    # Stage 3: Lyric detection & matching (if enabled)
     # ------------------------------------------------------------------
     if not options.enable_lyrics:
         result.lyric_status = LyricStageStatus.DISABLED

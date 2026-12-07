@@ -3,7 +3,7 @@
 # SPDX-FileCopyrightText: Copyright (C) 2026 MALD Contributors
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Background workers for MALD's fused Decoder & Lyrics workbench."""
+"""Background workers for MALD's fused Decoder, Unpacker & Lyrics workbench."""
 
 from __future__ import annotations
 
@@ -26,9 +26,11 @@ from mald.core.pipeline import (
     LyricStageStatus,
     PipelineItemResult,
     PipelineOptions,
+    UnpackStageStatus,
     is_plain_audio_file,
     process_single_file,
 )
+from mald.core.unpacker import FfmpegStatus, check_ffmpeg
 
 
 @dataclass(slots=True)
@@ -58,6 +60,23 @@ class CredentialsCheckWorker(TaskWorker):
         except Exception as exc:
             logger.exception("检查 QQ 音乐凭据失败")
             self.finished.emit(CredentialsStatus(found=False, reason=str(exc)), str(exc))
+
+
+class FfmpegCheckWorker(TaskWorker):
+    """Checks FFmpeg availability (system first, then bundled / imageio-ffmpeg)."""
+
+    finished = TaskSignal[FfmpegStatus]()
+
+    def __init__(self, custom_path: str | None = None) -> None:
+        super().__init__()
+        self.custom_path = custom_path
+
+    def run_task(self) -> None:
+        try:
+            status = check_ffmpeg(self.custom_path)
+            self.finished.emit(status)
+        except Exception as exc:
+            self.finished.emit(FfmpegStatus(available=False, error=str(exc)))
 
 
 class InspectFileWorker(TaskWorker):
@@ -146,6 +165,8 @@ class BatchSummary:
     decoded_ok: int = 0
     decoded_skipped: int = 0
     decoded_failed: int = 0
+    unpacked_ok: int = 0
+    unpacked_failed: int = 0
     lyric_ok: int = 0
     lyric_skipped: int = 0
     lyric_failed: int = 0
@@ -153,7 +174,7 @@ class BatchSummary:
 
 
 class DecoderMatchWorker(TaskWorker):
-    """Runs the fused decode + lyric matching pipeline sequentially over queued items."""
+    """Runs the fused decode + optional unpack + lyric matching pipeline sequentially over queued items."""
 
     item_started = TaskSignal[int, str]()  # row_index, status_text
     item_finished = TaskSignal[int, PipelineItemResult, int, int]()  # row_index, result, done_count, total
@@ -179,7 +200,14 @@ class DecoderMatchWorker(TaskWorker):
                 summary.cancelled = True
                 break
 
-            action_label = "解码并配词" if (queued.is_encrypted and self.options.enable_lyrics) else ("解码" if queued.is_encrypted else "配词")
+            stages: list[str] = []
+            if queued.is_encrypted:
+                stages.append("解码")
+            if self.options.enable_unpack:
+                stages.append("解包")
+            if self.options.enable_lyrics:
+                stages.append("配词")
+            action_label = "与".join(stages) if stages else "处理"
             self.item_started.emit(row_index, f"正在{action_label}: {queued.path.name} ({done_idx}/{total})")
 
             res = process_single_file(
@@ -195,6 +223,11 @@ class DecoderMatchWorker(TaskWorker):
                 summary.decoded_skipped += 1
             else:
                 summary.decoded_failed += 1
+
+            if res.unpack_status == UnpackStageStatus.UNPACKED:
+                summary.unpacked_ok += 1
+            elif res.unpack_status == UnpackStageStatus.FAILED:
+                summary.unpacked_failed += 1
 
             if res.lyric_status == LyricStageStatus.MATCHED:
                 summary.lyric_ok += 1

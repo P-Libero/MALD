@@ -84,6 +84,7 @@ jobs:
           echo "num_version=$(python build_helper.py --task get_num_version)" >> "$GITHUB_OUTPUT"
           echo "qt_translations_path=$(python build_helper.py --task get_qt_translations_path)" >> "$GITHUB_OUTPUT"
           echo "rust_bin_path=$(python build_helper.py --task rust_bin_path)" >> "$GITHUB_OUTPUT"
+          echo "ffmpeg_bin_path=$(python build_helper.py --task ffmpeg_bin_path)" >> "$GITHUB_OUTPUT"
 
       - name: Build macOS app bundle (Nuitka)
         if: runner.os == 'macOS'
@@ -102,6 +103,7 @@ jobs:
           macos-target-arch: ${{ matrix.arch == 'x64' && 'x86_64' || 'arm64' }}
           include-data-files: |
             ${{ steps.info.outputs.rust_bin_path }}=bin/mald-qmc
+            ${{ steps.info.outputs.ffmpeg_bin_path }}=bin/ffmpeg
             ${{ steps.info.outputs.qt_translations_path }}/qtbase_en.qm=PySide6/Qt/translations/qtbase_en.qm
             ${{ steps.info.outputs.qt_translations_path }}/qtbase_zh_CN.qm=PySide6/Qt/translations/qtbase_zh_CN.qm
             ${{ steps.info.outputs.qt_translations_path }}/qtbase_zh_TW.qm=PySide6/Qt/translations/qtbase_zh_TW.qm
@@ -115,7 +117,7 @@ jobs:
           if [ -d "build/mald.app" ] && [ ! -d "build/MALD.app" ]; then
             mv build/mald.app build/MALD.app
           fi
-          chmod +x build/MALD.app/Contents/MacOS/bin/mald-qmc
+          chmod +x build/MALD.app/Contents/MacOS/bin/mald-qmc build/MALD.app/Contents/MacOS/bin/ffmpeg
           codesign --force --deep --sign - build/MALD.app
           mkdir -p upload
           brew install create-dmg
@@ -146,6 +148,7 @@ jobs:
           windows-console-mode: disable
           include-data-files: |
             ${{ steps.info.outputs.rust_bin_path }}=bin/mald-qmc.exe
+            ${{ steps.info.outputs.ffmpeg_bin_path }}=bin/ffmpeg.exe
             ${{ steps.info.outputs.qt_translations_path }}/qtbase_en.qm=PySide6/translations/qtbase_en.qm
             ${{ steps.info.outputs.qt_translations_path }}/qtbase_zh_CN.qm=PySide6/translations/qtbase_zh_CN.qm
             ${{ steps.info.outputs.qt_translations_path }}/qtbase_zh_TW.qm=PySide6/translations/qtbase_zh_TW.qm

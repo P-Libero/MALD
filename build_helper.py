@@ -52,6 +52,7 @@ def main() -> None:
             "log_dir",
             "build_rust",
             "rust_bin_path",
+            "ffmpeg_bin_path",
         ],
         required=True,
     )
@@ -85,6 +86,10 @@ def main() -> None:
         case "rust_bin_path":
             exe_name = "mald-qmc.exe" if platform.system() == "Windows" else "mald-qmc"
             print(BIN_DIR / exe_name)
+        case "ffmpeg_bin_path":
+            import imageio_ffmpeg  # type: ignore[import-not-found]
+
+            print(imageio_ffmpeg.get_ffmpeg_exe())
 
 
 if __name__ == "__main__":

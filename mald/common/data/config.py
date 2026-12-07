@@ -91,6 +91,18 @@ class Config(dict):
             "decoder_lyrics_min_score": 60,
             "decoder_lyrics_sources": ["QM", "KG", "NE"],
             "decoder_lyrics_langs": ["orig", "ts"],
+
+            # MALD 解码后可选解包配置（转码 / 封面 / 源信息）
+            "decoder_enable_unpack": False,
+            "decoder_unpack_transcode_mode": "ogg_to_mp3",
+            "decoder_unpack_mp3_bitrate": "320k",
+            "decoder_unpack_export_cover": True,
+            "decoder_unpack_fallback_icon": True,
+            "decoder_unpack_embed_cover": True,
+            "decoder_unpack_metadata_format": "json",
+            "decoder_unpack_layout": "subfolder",
+            "decoder_unpack_keep_original": True,
+            "decoder_ffmpeg_path": "",
         }
 
         self.reset()

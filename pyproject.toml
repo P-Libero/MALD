@@ -9,6 +9,7 @@ dependencies = [
     "charset-normalizer",
     "pyaes",
     "psutil",
+    "imageio-ffmpeg",
     "pyobjc-framework-Cocoa; sys_platform == 'darwin'",
 ]
 requires-python = ">= 3.10"
